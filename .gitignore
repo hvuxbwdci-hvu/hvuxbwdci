@@ -488,3 +488,8 @@ src/Ironbrew3.Core/Ironbrew3.Core.csproj.lscache
 src/Ironbrew3.CLI/Ironbrew3.CLI.csproj.lscache
 src/Ironbrew3.Bot/Ironbrew3.Bot.csproj.lscache
 /.VSCodeCounter
+
+# local caches
+.cache/
+_tmp_obf.lua
+

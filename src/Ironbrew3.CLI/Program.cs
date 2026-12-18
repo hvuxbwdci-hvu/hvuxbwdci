@@ -1,4 +1,4 @@
-﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+﻿// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details.
 
 using Ironbrew3.Core;
 using Version = Ironbrew3.Core.Obfuscator.Version;
@@ -7,76 +7,113 @@ namespace Ironbrew3;
 
 static class Program
 {
-    public static class Constants
-    {
-        public const string Watermark = "--ironbrew-3:tm: obfuscation\n";
-        public const Version ActiveVersion = Version.Free;
-        public static readonly ConsoleColor DefaultColor = Console.ForegroundColor;
-    }
+    private const string DefaultInput = "tests/input.lua";
+    private const string DefaultOutput = "obfuscated.lua";
 
-    public static (bool, string) ObfuscateFile(string inputPath, string outputPath)
+    public static (bool Success, string Error) ObfuscateFile(string inputPath, string outputPath)
     {
-
-        #if DEBUG
+#if DEBUG
         Console.WriteLine($"< Obfuscating File: '{inputPath}' >");
-        #endif
+#endif
         var source = File.ReadAllText(inputPath);
         var obfuscatedResult = IB3.Obfuscate(source, Version.Free);
 
         if (!obfuscatedResult.Item1)
-            return (false, $"File failed to obfuscate (ObfuscateFile); {obfuscatedResult}");
+            return (false, $"Obfuscation failed: {obfuscatedResult.Item2}");
 
-        
-        #if DEBUG
+        var fullOutput = Path.GetFullPath(outputPath);
+        var outDir = Path.GetDirectoryName(fullOutput);
+        if (!string.IsNullOrEmpty(outDir))
+            Directory.CreateDirectory(outDir);
 
-        // Create directory if it doesn't exist
-        if (!Directory.Exists("tests"))
-        {
-            Console.WriteLine("Don't forget to create input.lua in the tests/ directory for testing!");
-            Directory.CreateDirectory("tests");
-            if (!Directory.Exists("tests/free"))
-            {
-                Directory.CreateDirectory("tests/free");
-            }
-        }
-        
-        File.WriteAllText("tests/obfuscated.lua", obfuscatedResult.Item2);
-        #endif
-        
-        File.WriteAllText(outputPath, obfuscatedResult.Item2);
-        #if DEBUG
-        Console.WriteLine($"Saved to {outputPath}");
-        #endif
-        return (true, "");
+        File.WriteAllText(fullOutput, obfuscatedResult.Item2);
+#if DEBUG
+        Console.WriteLine($"Saved to {fullOutput}");
+#endif
+        return (true, string.Empty);
     }
-    
-    
-    
-    static void Main(string[] args)
+
+    private static void PrintUsage()
     {
-        // So we can use this as a binary/actual cli
+        Console.WriteLine("Ironbrew3 - Luau obfuscator");
+        Console.WriteLine();
+        Console.WriteLine("Usage:");
+        Console.WriteLine("  Ironbrew3.CLI <input.lua> <output.lua>");
+        Console.WriteLine("  Ironbrew3.CLI                         (uses tests/input.lua -> obfuscated.lua)");
+        Console.WriteLine();
+        Console.WriteLine("Options:");
+        Console.WriteLine("  -h, --help       Show this help.");
+        Console.WriteLine("  -v, --version    Show version info.");
+        Console.WriteLine();
+        Console.WriteLine("Requirements:");
+        Console.WriteLine("  luau-compile (Luau 0.685) must be on PATH or in src/Ironbrew3.Core/Lua/.");
+    }
+
+    static int Main(string[] args)
+    {
+        if (args.Length == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-?"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        if (args.Length == 1 && (args[0] == "-v" || args[0] == "--version"))
+        {
+            Console.WriteLine("Ironbrew3 (Free)");
+            return 0;
+        }
+
+        string inputPath;
+        string outputPath;
+
         if (args.Length == 0)
         {
-            var (success, msg) = ObfuscateFile("tests/input.lua", "obfuscated.lua");
-            if (!success)
-                Console.WriteLine($"{success} {msg}");
-            return;
-        }
+            if (!File.Exists(DefaultInput))
+            {
+                PrintUsage();
+                return 2;
+            }
 
-        if (args.Length != 2)
+            inputPath = DefaultInput;
+            outputPath = DefaultOutput;
+        }
+        else if (args.Length == 2)
         {
-            throw new ArgumentException("Invalid arguments, expected <inputFile> <outputFile>");
+            inputPath = args[0];
+            outputPath = args[1];
         }
-
-        var inputPath = args[0];
-        var outputPath = args[1];
-        
-        var (s, m) = ObfuscateFile(inputPath, outputPath);
-        if (!s)
-            throw new Exception(m);
         else
         {
-            Console.WriteLine($"Saved to {outputPath}");
+            Console.Error.WriteLine("Invalid arguments: expected <input.lua> <output.lua>");
+            PrintUsage();
+            return 2;
+        }
+
+        if (!File.Exists(inputPath))
+        {
+            Console.Error.WriteLine($"Input file not found: {inputPath}");
+            return 2;
+        }
+
+        try
+        {
+            var (success, error) = ObfuscateFile(inputPath, outputPath);
+            if (!success)
+            {
+                Console.Error.WriteLine(error);
+                return 1;
+            }
+
+            Console.WriteLine($"Saved to {Path.GetFullPath(outputPath)}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Obfuscation failed: {ex.Message}");
+#if DEBUG
+            Console.Error.WriteLine(ex.ToString());
+#endif
+            return 1;
         }
     }
 }

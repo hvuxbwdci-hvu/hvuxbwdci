@@ -112,10 +112,48 @@ public static class IB3
     /// </summary>
     public static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
 
+    private static string ResolveLuauCompilePath()
+    {
+        var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var names = isWindows
+            ? new[] { "luau-compile.exe", "luau-compile" }
+            : new[] { "luau-compile", "luau-compile.exe" };
+
+        static bool IsUsable(string path) => File.Exists(path);
+
+        var env = Environment.GetEnvironmentVariable("LUAU_COMPILE");
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            var envPath = env.Trim().Trim('"');
+            if (IsUsable(envPath)) return Path.GetFullPath(envPath);
+        }
+
+        var baseDir = AppContext.BaseDirectory;
+        foreach (var name in names)
+        {
+            var local = Path.Combine(baseDir, name);
+            if (IsUsable(local)) return local;
+
+            var luaDir = Path.Combine(baseDir, "Lua", name);
+            if (IsUsable(luaDir)) return luaDir;
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var raw in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            foreach (var name in names)
+            {
+                var candidate = Path.Combine(raw, name);
+                if (IsUsable(candidate)) return candidate;
+            }
+        }
+
+        throw new FileNotFoundException("luau-compile not found. Install Luau 0.685 and add luau-compile to PATH, or place it next to the executable / in Ironbrew3.Core/Lua/, or set LUAU_COMPILE to its full path.");
+    }
+
     private static byte[] CompileLuau(string session, string source)
     {
-        var isLinux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-        var luauFile = isLinux ? "./Lua/luau-compile" : "luau-compile.exe";
+        var luauFile = ResolveLuauCompilePath();
         
         File.WriteAllText($"t{session}-source.lua", source);
         
@@ -129,21 +167,34 @@ public static class IB3
         };
 
         using var process = Process.Start(psi);
+        if (process is null)
+            throw new InvalidOperationException($"Failed to start luau-compile at '{luauFile}'.");
 
+        var stderrTask = process.StandardError.ReadToEndAsync();
         using (var file = File.Create($"t{session}.luac"))
         {
             process.StandardOutput.BaseStream.CopyTo(file);
         }
 
         process.WaitForExit(); // ensure process fully exits
-        process.WaitForExitAsync(); // just in case, should be redundant but better safe than sorry
+        var stderr = stderrTask.GetAwaiter().GetResult();
+
+        var bytes = File.Exists($"t{session}.luac") ? File.ReadAllBytes($"t{session}.luac") : Array.Empty<byte>();
         
-        var bytes = File.ReadAllBytes($"t{session}.luac");
-        
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"luau-compile failed (exit {process.ExitCode}). {stderr}".Trim());
+        }
+
+        if (bytes.Length == 0)
+        {
+            throw new InvalidOperationException($"luau-compile produced no bytecode. {stderr}".Trim());
+        }
+
 #if !DEBUG
-        File.Delete($"t{session}.luac");
-        File.Delete($"t{session}-source.lua");
-        File.Delete($"t{session}-compile.lua");
+        try { File.Delete($"t{session}.luac"); } catch { }
+        try { File.Delete($"t{session}-source.lua"); } catch { }
+        try { File.Delete($"t{session}-compile.lua"); } catch { }
 #endif
         
         return bytes;
